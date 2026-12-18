@@ -6,7 +6,7 @@
  ▀▀▀▀ ▀▀▀▀▀ ▀▀  ▀▀ ▄▄▄█   ▀▀    ▀▀ ▀▀  ▀▀  ▄▄▄█   ▀▀
 ```
 
-# ▶ GenStruct
+# GenStruct
 
 **Generative Structure · Interactive 3D Topology Optimization in your browser**
 
