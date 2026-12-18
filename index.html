@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>GenStruct</title>
+<style>
+:root{--bg:#000;--panel:#07090a;--line:#16301f;--tx:#e8f5ec;--mut:#7fa08a;--ac:#22c55e;--ac2:#4ade80}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#app{display:flex;height:100%;flex-direction:row}
+#side{width:300px;min-width:300px;background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto}
+#view{flex:1;position:relative;min-width:0}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+h1{font-size:16px;margin:0 0 2px}
+.sub{color:var(--mut);font-size:12px;margin-bottom:12px}
+label{display:flex;justify-content:space-between;color:var(--mut);font-size:12px;margin:10px 0 3px}
+label b{color:var(--tx);font-weight:600}
+select,input[type=range]{width:100%}
+input{accent-color:var(--ac)}
+select{background:#000;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px}
+.btns{display:flex;gap:6px;margin:12px 0}
+button{flex:1;background:var(--ac);color:#02140a;border:0;border-radius:6px;padding:9px 6px;font-weight:600;cursor:pointer;font-size:13px}
+button.sec{background:#0f1f15;color:var(--tx)}
+button:active{transform:scale(.98)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.stat{background:#000;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.stat span{display:block;color:var(--mut);font-size:11px}
+.stat b{font-size:15px;font-variant-numeric:tabular-nums}
+.chk{display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--mut);font-size:12px}
+.note{color:var(--mut);font-size:11px;margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+#tutbox{position:absolute;right:12px;top:12px;width:290px;background:rgba(7,9,10,.94);border:1px solid var(--ac);border-radius:8px;padding:12px;font-size:13px}
+#tutbox b{color:var(--ac)}#tutX{margin-top:6px;color:var(--tx)}
+#ed{width:min(42%,470px);min-width:330px;background:var(--panel);border-right:1px solid var(--ac);padding:10px;display:flex;flex-direction:column;gap:7px;overflow:auto}
+.edbar{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.edbar button{flex:none;padding:6px 9px;font-size:12px}
+.edbar button.on{background:var(--ac);color:#02140a}.edl{color:var(--mut);font-size:11px;display:flex;align-items:center;gap:4px}
+.edbar select{width:auto;padding:4px;font-size:12px}
+#edc{width:100%;height:auto;border:1px solid var(--line);touch-action:none;cursor:crosshair;background:#000;border-radius:4px}
+#edmsg{color:var(--mut);font-size:11px}
+#edhead{font-size:11px;color:var(--mut)}#edhead b{color:var(--ac)}
+#views{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}#views button{flex:none;padding:6px 12px;font-size:12px}
+#hud{position:absolute;left:10px;bottom:8px;max-width:calc(100% - 240px);color:var(--mut);font-size:12px;pointer-events:none}
+@media(max-width:760px){#ed{width:100%;min-width:0;max-height:55%;border-right:0;border-top:1px solid var(--ac)}#app{flex-direction:column-reverse}#side{width:100%;min-width:0;height:46%;border-right:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h1>GenStruct</h1>
+    <div class="sub">SIMP · PCG matrix-free · berjalan lokal di perangkat Anda</div>
+    <div class="sub" style="margin-top:-8px;color:var(--ac)">Developer: Galuh K. Tedjawinata</div>
+
+    <label>Kasus (preset)</label>
+    <select id="preset">
+      <option value="cant">Kantilever (beban tengah ujung)</option>
+      <option value="cant2">Kantilever multi-beban (bawah + samping)</option>
+      <option value="bridge">Jembatan (tumpuan sederhana)</option>
+      <option value="bridge2">Jembatan 3 kasus beban berjalan</option>
+      <option value="corner">Kantilever beban sudut (torsi)</option>
+      <option value="inverter">Mekanisme kompliant (force inverter)</option>
+      <option value="custom">Gambar sendiri (editor)</option>
+    </select>
+    <label>Tujuan optimasi</label>
+    <select id="obj">
+      <option value="comp">Compliance minimum (rata-rata beban)</option>
+      <option value="minimax">Minimax compliance (multi-beban)</option>
+      <option value="stress">Minimasi tegangan (p-norm von Mises)</option>
+    </select>
+
+    <label>Resolusi <b id="vres"></b></label>
+    <input type="range" id="res" min="6" max="20" step="1" value="8">
+    <label>Fraksi volume <b id="vvol"></b></label>
+    <input type="range" id="vol" min="0.1" max="0.6" step="0.01" value="0.3">
+    <label>Radius filter (elemen) <b id="vrmin"></b></label>
+    <input type="range" id="rmin" min="1.2" max="3" step="0.1" value="1.5">
+    <label>Penalti SIMP p <b id="vp"></b></label>
+    <input type="range" id="penal" min="1" max="4" step="0.1" value="3">
+    <label>Geometri</label>
+    <select id="geo"><option value="voxel">Voxel (kotak)</option><option value="fluid">Fluid (permukaan halus)</option></select>
+    <label>Ambang tampilan <b id="vthr"></b></label>
+    <input type="range" id="thr" min="0.05" max="0.95" step="0.01" value="0.5">
+
+    <div class="chk"><input type="checkbox" id="robust"><span>Formulasi robust (kontrol ukuran fitur)</span></div>
+    <label>Toleransi robust Δ <b id="vdel"></b></label>
+    <input type="range" id="delta" min="0.05" max="0.25" step="0.01" value="0.1">
+    <div class="chk"><input type="checkbox" id="porous"><span>Infill berpori mirip tulang</span></div>
+    <label>Batas densitas lokal α <b id="valp"></b></label>
+    <input type="range" id="alpha" min="0.3" max="0.8" step="0.01" value="0.5">
+    <div class="chk"><input type="checkbox" id="bc" checked><span>Tampilkan tumpuan &amp; beban</span></div>
+    <div class="chk"><input type="checkbox" id="auto" checked><span>Putar otomatis</span></div>
+
+    <div class="btns">
+      <button id="run">Jeda</button>
+      <button id="reset" class="sec">Reset</button>
+    </div>
+    <div class="btns"><button id="stl" class="sec">Ekspor STL</button><button id="imp" class="sec">Impor STL</button></div>
+    <input type="file" id="file" accept=".stl" style="display:none">
+    <div class="btns"><button id="drw" class="sec">Gambar domain</button><button id="tut" class="sec">Tutorial</button></div>
+
+    <div class="stats">
+      <div class="stat"><span>Iterasi</span><b id="sIt">0</b></div>
+      <div class="stat"><span>Elemen</span><b id="sNe">0</b></div>
+      <div class="stat"><span id="sCl">Compliance</span><b id="sC">–</b></div>
+      <div class="stat"><span>Perubahan</span><b id="sCh">–</b></div>
+      <div class="stat"><span>Volume</span><b id="sV">–</b></div>
+      <div class="stat"><span>ms/iterasi</span><b id="sT">–</b></div>
+    </div>
+    <div class="note">Seret untuk memutar, cubit/scroll untuk zoom. Mengubah fraksi volume, p, dan ambang berlaku langsung; kasus, resolusi, dan radius filter memulai ulang desain.</div>
+  </div>
+<div id="ed" style="display:none">
+      <div id="edhead"><b>TAMPAK DEPAN</b> — X → kanan, Y ↑ atas. Ketebalan benda diekstrusi ke arah Z (menjauhi layar). Tampilan 3D otomatis disamakan dengan gambar ini.</div>
+      <div class="edbar">
+        <button class="sec" data-t="dom">Domain</button><button class="sec" data-t="sup">Tumpuan</button>
+        <button class="sec" data-t="ld">Beban</button><button class="sec" data-t="era">Hapus</button>
+        <select id="edir"><option value="1">↓</option><option value="2">↑</option><option value="3">←</option><option value="4">→</option></select>
+      </div>
+      <div class="edbar">
+        <button class="sec" data-s="brush">Kuas</button><button class="sec" data-s="rect">Persegi</button>
+        <button class="sec" data-s="ell">Elips</button><button class="sec" data-s="line">Garis</button>
+        <span class="edl">Ukuran <input type="range" id="edb" min="1" max="6" value="2" style="width:60px"></span>
+      </div>
+      <canvas id="edc" width="768" height="384"></canvas>
+      <div class="edbar">
+        <button class="sec" id="edun">↶</button><button class="sec" id="edre">↷</button>
+        <button class="sec" id="edex">Contoh</button><button class="sec" id="edfill">Isi</button><button class="sec" id="edclr">Kosong</button>
+        <span class="edl">Z <input type="range" id="edz" min="2" max="20" value="6" style="width:56px"><b id="edzv">6</b></span>
+      </div>
+      <div class="edbar">
+        <label class="edl"><input type="checkbox" id="edlive">Optimasi otomatis</label>
+        <button id="edok">Optimasi ▶</button><button class="sec" id="edx">Tutup</button>
+      </div>
+      <div id="edmsg">1) Lukis domain (hijau) · 2) tandai tumpuan (lime) · 3) tandai beban (merah) · 4) tekan Optimasi ▶. Bentuk 3D langsung terlihat saat Anda melukis.</div>
+    </div>
+      <div id="view"><canvas id="cv"></canvas><div id="hud"></div>
+    <div id="views"><button class="sec" data-v="f">Depan</button><button class="sec" data-v="t">Atas</button><button class="sec" data-v="i">Iso</button></div>
+    <div id="tutbox" style="display:none"><b id="tutT"></b><div id="tutX"></div>
+      <div class="btns" style="margin:8px 0 0"><button class="sec" id="tp">‹</button><button class="sec" id="tn">›</button><button class="sec" id="tc">Tutup</button></div></div></div>
+</div>
+
+<script>
+//SOLVER_START
+function bAt(xi,et,ze,B){
+  const S=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+  B.fill(0);
+  for(let a=0;a<8;a++){
+    const [sx,sy,sz]=S[a];
+    const dx=2*sx*(1+sy*et)*(1+sz*ze)/8, dy=2*sy*(1+sx*xi)*(1+sz*ze)/8, dz=2*sz*(1+sx*xi)*(1+sy*et)/8, c=3*a;
+    B[c]=dx; B[24+c+1]=dy; B[48+c+2]=dz; B[72+c+1]=dz; B[72+c+2]=dy; B[96+c]=dz; B[96+c+2]=dx; B[120+c]=dy; B[120+c+1]=dx;
+  }
+}
+function makeKE(nu){
+  const lam=nu/((1+nu)*(1-2*nu)), mu=1/(2*(1+nu));
+  const D=new Float64Array(36);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)D[i*6+j]=lam;
+  for(let i=0;i<3;i++)D[i*6+i]=lam+2*mu;
+  for(let i=3;i<6;i++)D[i*6+i]=mu;
+  const g=1/Math.sqrt(3), KE=new Float64Array(576), B=new Float64Array(144), DB=new Float64Array(144);
+  for(const xi of [-g,g])for(const et of [-g,g])for(const ze of [-g,g]){
+    bAt(xi,et,ze,B);
+    for(let r=0;r<6;r++)for(let c=0;c<24;c++){let s=0;for(let k=0;k<6;k++)s+=D[r*6+k]*B[k*24+c];DB[r*24+c]=s;}
+    for(let r=0;r<24;r++)for(let c=0;c<24;c++){let s=0;for(let k=0;k<6;k++)s+=B[k*24+r]*DB[k*24+c];KE[r*24+c]+=s/8;}
+  }
+  bAt(0,0,0,B);const Sm=new Float64Array(144);
+  for(let r=0;r<6;r++)for(let c=0;c<24;c++){let s=0;for(let k=0;k<6;k++)s+=D[r*6+k]*B[k*24+c];Sm[r*24+c]=s;}
+  return {KE,Sm};
+}
+const {KE:KE0,Sm:SM0}=makeKE(0.3);
+
+function presetDims(preset,u){
+  if(preset==='bridge'||preset==='bridge2')return [3*u,u,Math.max(2,Math.round(u/2))];
+  if(preset==='inverter')return [2*u,u,Math.max(2,Math.round(u/2))];
+  return [2*u,u,u];
+}
+
+// voxelisasi segitiga STL (koordinat model) -> domain desain
+function voxelize(tris,u){
+  const nt=tris.length/9,mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
+  for(let i=0;i<tris.length;i+=3)for(let d=0;d<3;d++){mn[d]=Math.min(mn[d],tris[i+d]);mx[d]=Math.max(mx[d],tris[i+d]);}
+  const d=[mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]],h=Math.max(...d)/(2*u);
+  const nx=Math.max(3,Math.round(d[0]/h)),ny=Math.max(3,Math.round(d[1]/h)),nz=Math.max(3,Math.round(d[2]/h));
+  const hx=d[0]/nx,hy=d[1]/ny,hz=d[2]/nz,mask=new Uint8Array(nx*ny*nz);
+  const bb=new Float64Array(nt*4);
+  for(let t=0;t<nt;t++){const o=t*9;bb[4*t]=Math.min(tris[o],tris[o+3],tris[o+6]);bb[4*t+1]=Math.max(tris[o],tris[o+3],tris[o+6]);
+    bb[4*t+2]=Math.min(tris[o+1],tris[o+4],tris[o+7]);bb[4*t+3]=Math.max(tris[o+1],tris[o+4],tris[o+7]);}
+  let count=0;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const xc=mn[0]+(i+.5)*hx+1.3e-7*h,yc=mn[1]+(j+.5)*hy+2.7e-7*h,zs=[];
+    for(let t=0;t<nt;t++){
+      if(xc<bb[4*t]||xc>bb[4*t+1]||yc<bb[4*t+2]||yc>bb[4*t+3])continue;
+      const o=t*9,ax=tris[o],ay=tris[o+1],az=tris[o+2],bx=tris[o+3],by=tris[o+4],bz=tris[o+5],cx=tris[o+6],cy=tris[o+7],cz=tris[o+8];
+      const det=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(det)<1e-14)continue;
+      const l1=((by-cy)*(xc-cx)+(cx-bx)*(yc-cy))/det,l2=((cy-ay)*(xc-cx)+(ax-cx)*(yc-cy))/det,l3=1-l1-l2;
+      if(l1<0||l2<0||l3<0)continue;
+      zs.push(l1*az+l2*bz+l3*cz);
+    }
+    zs.sort((p,q)=>p-q);
+    for(let k=0;k<nz;k++){const zc=mn[2]+(k+.5)*hz;let c=0;for(const z of zs){if(z<zc)c++;else break;}
+      if(c&1){mask[i+nx*(j+ny*k)]=1;count++;}}
+  }
+  return {nx,ny,nz,mask,count};
+}
+
+// gambar 2D (GW x GH sel) -> domain 3D (ekstrusi sumbu z)
+function sampleDrawing(dr,u,depth){
+  const GW=dr.W,GH=dr.H,nx=2*u,ny=u,nz=Math.max(2,depth);
+  const mask=new Uint8Array(nx*ny*nz),sup=new Uint8Array(nx*ny),ld=new Uint8Array(nx*ny);
+  let count=0,hs=0,hl=0;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const g0=Math.floor(i*GW/nx),g1=Math.max(g0+1,Math.ceil((i+1)*GW/nx)),h0=Math.floor(j*GH/ny),h1=Math.max(h0+1,Math.ceil((j+1)*GH/ny));
+    let d=0,n=0,sp=0,lo=0;
+    for(let h=h0;h<h1;h++)for(let g=g0;g<g1;g++){const c=g+GW*h;n++;if(dr.dom[c])d++;if(dr.sup[c])sp=1;if(dr.ld[c]&&!lo)lo=dr.ld[c];}
+    if(d/n>=0.5){
+      for(let k=0;k<nz;k++)mask[i+nx*(j+ny*k)]=1;count+=nz;
+      if(sp){sup[i+nx*j]=1;hs=1;} if(lo){ld[i+nx*j]=lo;hl=1;}
+    }
+  }
+  return {nx,ny,nz,mask,count,custom:{sup,ld},ok:count>0&&!!hs&&!!hl,hasSup:!!hs,hasLoad:!!hl};
+}
+
+function createTopt(cfg){
+  const preset=cfg.preset,u=cfg.u,domain=cfg.domain||null;
+  let {vol,rmin,penal}=cfg;
+  const obj=preset==='inverter'?'mech':(cfg.obj||'comp');
+  const robust=!!cfg.robust,delta=cfg.delta||0.1,porous=!!cfg.porous,alpha=cfg.alpha||0.5;
+  const [nx,ny,nz]=domain?[domain.nx,domain.ny,domain.nz]:presetDims(preset,u);
+  const mask=domain?domain.mask:null;
+  const ne=nx*ny*nz,nn=(nx+1)*(ny+1)*(nz+1),nd=3*nn,Emin=1e-6;
+  let neAct=ne;if(mask){neAct=0;for(let e=0;e<ne;e++)if(mask[e])neAct++;}
+  const node=(i,j,k)=>i+(nx+1)*(j+(ny+1)*k);
+  const enodes=new Int32Array(ne*8),edof=new Int32Array(ne*24);
+  for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const e=i+nx*(j+ny*k),o=e*8;
+    enodes[o]=node(i,j,k);enodes[o+1]=node(i+1,j,k);enodes[o+2]=node(i+1,j+1,k);enodes[o+3]=node(i,j+1,k);
+    enodes[o+4]=node(i,j,k+1);enodes[o+5]=node(i+1,j,k+1);enodes[o+6]=node(i+1,j+1,k+1);enodes[o+7]=node(i,j+1,k+1);
+    for(let a=0;a<8;a++){const b=3*enodes[o+a];edof[e*24+3*a]=b;edof[e*24+3*a+1]=b+1;edof[e*24+3*a+2]=b+2;}
+  }
+  // ---- kondisi batas ----
+  const fixed=new Uint8Array(nd),lcs=[],loads=[],supports=[],outputs=[],springs=[];let Lout=null;
+  const fix=(n,d)=>{fixed[3*n+d]=1;};
+  const fix3=n=>{fix(n,0);fix(n,1);fix(n,2);supports.push(n);};
+  const newLC=()=>{const f=new Float64Array(nd);lcs.push(f);return f;};
+  const addF=(f,n,v)=>{f[3*n]+=v[0];f[3*n+1]+=v[1];f[3*n+2]+=v[2];const l=Math.hypot(v[0],v[1],v[2])||1;loads.push({n,d:[v[0]/l,v[1]/l,v[2]/l]});};
+  if(domain&&domain.custom){
+    const cs=domain.custom.sup,cl=domain.custom.ld,acc=new Map(),DV=[null,[0,-1,0],[0,1,0],[-1,0,0],[1,0,0]];
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const c=i+nx*j;if(!mask[c])continue;
+      for(let k=0;k<=nz;k++)for(const dj of[0,1])for(const di of[0,1]){
+        const n=node(i+di,j+dj,k);
+        if(cs[c]&&!fixed[3*n])fix3(n);
+        if(cl[c]){const a=acc.get(n)||[0,0,0],dv=DV[cl[c]];acc.set(n,[a[0]+dv[0],a[1]+dv[1],a[2]+dv[2]]);}
+      }
+    }
+    let S=0;for(const v of acc.values())S+=Math.hypot(v[0],v[1],v[2]);
+    const f=newLC();
+    for(const [n,v] of acc)if(!fixed[3*n]&&S>0)addF(f,n,[v[0]/S,v[1]/S,v[2]/S]);
+  }else if(domain){
+    let i0=nx,i1=-1;for(let e=0;e<ne;e++)if(mask[e]){const i=e%nx;if(i<i0)i0=i;if(i>i1)i1=i;}
+    const sup=new Set(),ld=new Set();
+    for(let e=0;e<ne;e++)if(mask[e]){const i=e%nx,j=((e/nx)|0)%ny,k=(e/(nx*ny))|0;
+      if(i===i0)for(const dj of[0,1])for(const dk of[0,1])sup.add(node(i,j+dj,k+dk));
+      if(i===i1)for(const dj of[0,1])for(const dk of[0,1])ld.add(node(i+1,j+dj,k+dk));}
+    for(const n of sup)fix3(n);
+    const f=newLC();for(const n of ld)if(!sup.has(n))addF(f,n,[0,-1/ld.size,0]);
+  }else if(preset==='cant'||preset==='corner'||preset==='cant2'){
+    for(let k=0;k<=nz;k++)for(let j=0;j<=ny;j++)fix3(node(0,j,k));
+    const m=Math.floor(ny/2);
+    if(preset==='corner'){addF(newLC(),node(nx,0,nz),[0,-1,0]);}
+    else{
+      let f=newLC();for(let k=0;k<=nz;k++)addF(f,node(nx,m,k),[0,-1/(nz+1),0]);
+      if(preset==='cant2'){f=newLC();for(let k=0;k<=nz;k++)addF(f,node(nx,m,k),[0,0,1/(nz+1)]);}
+    }
+  }else if(preset==='inverter'){
+    for(let k=0;k<=nz;k++)for(let i=0;i<=nx;i++)fix(node(i,0,k),1);
+    for(let k=0;k<=nz;k++)for(let j=0;j<=ny;j++){const n=node(nx,j,k);fix(n,0);supports.push(n);}
+    for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++)fix(node(i,j,0),2);
+    const kin=1,kout=0.3,f=newLC();Lout=new Float64Array(nd);
+    for(let k=0;k<=nz;k++){
+      const a=node(0,ny,k);addF(f,a,[1/(nz+1),0,0]);springs.push({d:3*a,k:kin/(nz+1)});
+      const b=node(0,0,k);Lout[3*b]=1/(nz+1);springs.push({d:3*b,k:kout/(nz+1)});outputs.push(b);
+    }
+  }else{ // bridge, bridge2
+    for(let k=0;k<=nz;k++){fix3(node(0,0,k));const b=node(nx,0,k);fix(b,1);supports.push(b);}
+    const pos=preset==='bridge2'?[Math.round(nx/4),Math.round(nx/2),Math.round(3*nx/4)]:[Math.round(nx/2)];
+    for(const pp of pos){const f=newLC();for(let k=0;k<=nz;k++)addF(f,node(pp,ny,k),[0,-1/(nz+1),0]);}
+  }
+  for(const f of lcs)for(let d=0;d<nd;d++)if(fixed[d])f[d]=0;
+  if(Lout)for(let d=0;d<nd;d++)if(fixed[d])Lout[d]=0;
+  // ---- filter densitas ----
+  function buildFilter(rm){
+    const R=Math.ceil(rm)-1,Hp=[0],Hi=[],Hv=[],Hs=new Float64Array(ne);
+    for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const e=i+nx*(j+ny*k);
+      for(let dk=-R;dk<=R;dk++){const kk=k+dk;if(kk<0||kk>=nz)continue;
+      for(let dj=-R;dj<=R;dj++){const jj=j+dj;if(jj<0||jj>=ny)continue;
+      for(let di=-R;di<=R;di++){const ii=i+di;if(ii<0||ii>=nx)continue;
+        const w=rm-Math.sqrt(di*di+dj*dj+dk*dk);
+        if(w>0){Hi.push(ii+nx*(jj+ny*kk));Hv.push(w);Hs[e]+=w;}
+      }}}
+      Hp.push(Hi.length);
+    }
+    return {P:Int32Array.from(Hp),I:Int32Array.from(Hi),V:Float64Array.from(Hv),S:Hs};
+  }
+  const F=buildFilter(rmin),HP=F.P,HI=F.I,HV=F.V,Hs=F.S;
+  const FL=porous?buildFilter(3):null;
+  const wv=new Float64Array(ne);
+  for(let e=0;e<ne;e++)for(let p=HP[e];p<HP[e+1];p++)wv[HI[p]]+=HV[p]/Hs[e];
+  const x=new Float64Array(ne),xt=new Float64Array(ne),xpn=new Float64Array(ne);
+  for(let e=0;e<ne;e++)x[e]=(mask&&!mask[e])?0:vol;
+  function filt(src,dst){for(let e=0;e<ne;e++){let s=0;for(let k=HP[e];k<HP[e+1];k++)s+=HV[k]*src[HI[k]];dst[e]=s/Hs[e];}}
+  filt(x,xt);xpn.set(xt);
+  // ---- solver ----
+  const Ee=new Float64Array(ne),diag=new Float64Array(nd),pe=new Float64Array(24);
+  const r=new Float64Array(nd),z=new Float64Array(nd),p=new Float64Array(nd),q=new Float64Array(nd);
+  const Umap={};const getU=k=>Umap[k]||(Umap[k]=new Float64Array(nd));
+  function matvec(v,out){
+    out.fill(0);
+    for(let e=0;e<ne;e++){
+      const o=e*24,E=Ee[e];
+      for(let a=0;a<24;a++)pe[a]=v[edof[o+a]];
+      for(let a=0;a<24;a++){let s=0;const ro=a*24;for(let c=0;c<24;c++)s+=KE0[ro+c]*pe[c];out[edof[o+a]]+=s*E;}
+    }
+    for(const sp of springs)out[sp.d]+=sp.k*v[sp.d];
+    for(let d=0;d<nd;d++)if(fixed[d])out[d]=0;
+  }
+  function prepare(xpv){
+    for(let e=0;e<ne;e++)Ee[e]=Emin+Math.pow(xpv[e],penal)*(1-Emin);
+    diag.fill(0);
+    for(let e=0;e<ne;e++){const o=e*24,E=Ee[e];for(let a=0;a<24;a++)diag[edof[o+a]]+=E*KE0[a*25];}
+    for(const sp of springs)diag[sp.d]+=sp.k;
+    for(let d=0;d<nd;d++)if(fixed[d]||diag[d]<=0)diag[d]=1;
+  }
+  let cgTotal=0;
+  function solveSys(rhs,Uv){
+    for(let d=0;d<nd;d++)if(fixed[d])Uv[d]=0;
+    matvec(Uv,q);
+    let fn=0,rn2=0;
+    for(let d=0;d<nd;d++){r[d]=fixed[d]?0:rhs[d]-q[d];fn+=rhs[d]*rhs[d];rn2+=r[d]*r[d];}
+    fn=Math.sqrt(fn);let rz=0;
+    for(let d=0;d<nd;d++){z[d]=r[d]/diag[d];p[d]=z[d];rz+=r[d]*z[d];}
+    let it=0,rn=Math.sqrt(rn2);
+    while(it<80&&rn>5e-3*fn){
+      matvec(p,q);let pq=0;for(let d=0;d<nd;d++)pq+=p[d]*q[d];
+      if(!(pq>0))break;
+      const al=rz/pq;let rr=0,rz2=0;
+      for(let d=0;d<nd;d++){Uv[d]+=al*p[d];r[d]-=al*q[d];z[d]=r[d]/diag[d];rz2+=r[d]*z[d];rr+=r[d]*r[d];}
+      const be=rz2/rz;rz=rz2;rn=Math.sqrt(rr);
+      for(let d=0;d<nd;d++)p[d]=z[d]+be*p[d];
+      it++;
+    }
+    cgTotal+=it;return it;
+  }
+  const dot=(a,b)=>{let s=0;for(let d=0;d<nd;d++)s+=a[d]*b[d];return s;};
+  const pa=new Float64Array(24),pb=new Float64Array(24);
+  function sens(xpv,A,B,dc){ // dc += -p x^(p-1) (1-Emin) A_e^T KE B_e
+    for(let e=0;e<ne;e++){
+      const o=e*24;
+      for(let a=0;a<24;a++){pa[a]=A[edof[o+a]];pb[a]=B[edof[o+a]];}
+      let s=0;
+      for(let a=0;a<24;a++){let t=0;const ro=a*24;for(let c=0;c<24;c++)t+=KE0[ro+c]*pb[c];s+=pa[a]*t;}
+      dc[e]+=-penal*Math.pow(xpv[e],penal-1)*(1-Emin)*s;
+    }
+  }
+  function aggregate(items,mode){
+    const n=items.length,dc=new Float64Array(ne);let c=0;
+    if(mode==='avg'){for(const it of items){c+=it.c/n;for(let e=0;e<ne;e++)dc[e]+=it.dc[e]/n;}}
+    else{
+      const Q=8,m=Math.max(...items.map(i=>i.c))||1;let s=0;
+      for(const it of items)s+=Math.pow(Math.max(it.c,0)/m,Q);
+      c=m*Math.pow(s,1/Q);
+      for(const it of items){const w=Math.pow(Math.max(it.c,0)/c,Q-1);for(let e=0;e<ne;e++)dc[e]+=w*it.dc[e];}
+    }
+    return {c,dc};
+  }
+  const V6=[[1,-.5,-.5,0,0,0],[-.5,1,-.5,0,0,0],[-.5,-.5,1,0,0,0],[0,0,0,3,0,0],[0,0,0,0,3,0],[0,0,0,0,0,3]];
+  function evalVariant(xpv,vi){
+    prepare(xpv);
+    if(obj==='comp'||obj==='minimax'){
+      const items=[];
+      lcs.forEach((f,l)=>{const Uv=getU(vi+'_'+l);solveSys(f,Uv);const dc=new Float64Array(ne);sens(xpv,Uv,Uv,dc);items.push({c:dot(f,Uv),dc});});
+      return items.length===1?items[0]:aggregate(items,obj==='minimax'?'pn':'avg');
+    }
+    if(obj==='mech'){
+      const Uv=getU(vi+'_m'),lam=getU(vi+'_a');solveSys(lcs[0],Uv);solveSys(Lout,lam);
+      const dc=new Float64Array(ne);sens(xpv,lam,Uv,dc);return {c:dot(Lout,Uv),dc};
+    }
+    // tegangan: p-norm von Mises (terelaksasi)
+    const Uv=getU(vi+'_s'),lam=getU(vi+'_a'),PP=8,qr=0.5;
+    solveSys(lcs[0],Uv);
+    const vm=new Float64Array(ne),vm0=new Float64Array(ne),gs=new Float64Array(ne*6);
+    let sum=0,mx=0;
+    const s6=new Float64Array(6);
+    for(let e=0;e<ne;e++){
+      const o=e*24;
+      for(let a=0;a<24;a++)pe[a]=Uv[edof[o+a]];
+      for(let rr=0;rr<6;rr++){let t=0;for(let c=0;c<24;c++)t+=SM0[rr*24+c]*pe[c];s6[rr]=t;}
+      let v2=0;for(let a=0;a<6;a++){let t=0;for(let b=0;b<6;b++)t+=V6[a][b]*s6[b];gs[e*6+a]=t;v2+=s6[a]*t;}
+      vm0[e]=Math.sqrt(Math.max(v2,0));vm[e]=Math.pow(Math.max(xpv[e],1e-3),qr)*vm0[e];if(vm[e]>mx)mx=vm[e];
+    }
+    if(mx<=0)mx=1;
+    for(let e=0;e<ne;e++)sum+=Math.pow(vm[e]/mx,PP);
+    const PN=mx*Math.pow(sum,1/PP),g=new Float64Array(nd),dc=new Float64Array(ne);
+    for(let e=0;e<ne;e++){
+      if(vm0[e]<1e-14)continue;
+      const xe=Math.max(xpv[e],1e-3),w=Math.pow(vm[e]/PN,PP-1),o=e*24;
+      dc[e]=w*qr*Math.pow(xe,qr-1)*vm0[e];
+      const coef=w*Math.pow(xe,qr)/vm0[e];
+      for(let a=0;a<24;a++){let t=0;for(let rr=0;rr<6;rr++)t+=SM0[rr*24+a]*gs[e*6+rr];g[edof[o+a]]+=coef*t;}
+    }
+    for(let d=0;d<nd;d++)if(fixed[d])g[d]=0;
+    solveSys(g,lam);sens(xpv,lam,Uv,dc);
+    return {c:PN,dc};
+  }
+  const proj=(v,eta,b)=>{const t=Math.tanh(b*eta);return (t+Math.tanh(b*(v-eta)))/(t+Math.tanh(b*(1-eta)));};
+  const dproj=(v,eta,b)=>{const t=Math.tanh(b*eta),th=Math.tanh(b*(v-eta));return b*(1-th*th)/(t+Math.tanh(b*(1-eta)));};
+  const xvar=[new Float64Array(ne),new Float64Array(ne),new Float64Array(ne)],dvar=[new Float64Array(ne),new Float64Array(ne),new Float64Array(ne)];
+  const dcf=new Float64Array(ne),xnew=new Float64Array(ne),xtn=new Float64Array(ne),pen=new Float64Array(ne),xl=new Float64Array(ne);
+  const state={it:0,c:0,change:0,vol:0,cgit:0,beta:0,nx,ny,nz,ne,neAct,obj,nlc:lcs.length,x,xp:xpn,fixed,loads,supports,outputs,node};
+  function step(){
+    cgTotal=0;
+    const beta=robust?Math.min(8,Math.pow(2,Math.floor(state.it/25))):0;
+    const etas=robust?[0.5+delta,0.5,0.5-delta]:[null],items=[];
+    etas.forEach((eta,vi)=>{
+      let xpv=xt;
+      if(eta!==null){xpv=xvar[vi];for(let e=0;e<ne;e++){xpv[e]=proj(xt[e],eta,beta);dvar[vi][e]=dproj(xt[e],eta,beta);}}
+      const res=evalVariant(xpv,vi);
+      if(eta!==null)for(let e=0;e<ne;e++)res.dc[e]*=dvar[vi][e];
+      items.push(res);
+    });
+    const agg=items.length>1?aggregate(items,obj==='mech'?'avg':'pn'):items[0];
+    dcf.fill(0);
+    for(let e=0;e<ne;e++){const t=agg.dc[e]/Hs[e];for(let k=HP[e];k<HP[e+1];k++)dcf[HI[k]]+=HV[k]*t;}
+    let sc=0;for(let e=0;e<ne;e++)sc=Math.max(sc,Math.abs(dcf[e]));
+    if(sc>0)for(let e=0;e<ne;e++)dcf[e]/=sc;
+    if(porous){ // pendekatan heuristik: penalti batas densitas lokal (infill berpori)
+      for(let e=0;e<ne;e++){let s=0;for(let k=FL.P[e];k<FL.P[e+1];k++)s+=FL.V[k]*xpn[FL.I[k]];xl[e]=s/FL.S[e];}
+      pen.fill(0);
+      for(let e=0;e<ne;e++){const ex=xl[e]-alpha;if(ex<=0)continue;const t=2*ex/FL.S[e];for(let k=FL.P[e];k<FL.P[e+1];k++)pen[FL.I[k]]+=FL.V[k]*t;}
+      const mu=8*Math.min(1,(state.it+1)/15);
+      // jarak ke xt lewat filter utama
+      const tmp=new Float64Array(ne);
+      for(let e=0;e<ne;e++){const t=pen[e]/Hs[e];for(let k=HP[e];k<HP[e+1];k++)tmp[HI[k]]+=HV[k]*t;}
+      let ps=0;for(let e=0;e<ne;e++)ps=Math.max(ps,Math.abs(tmp[e]));
+      if(ps>0)for(let e=0;e<ne;e++)dcf[e]+=mu*tmp[e]/ps;
+    }
+    const target=vol*neAct,mv=0.2;
+    const volOf=xn=>{
+      let v=0;
+      if(beta===0){for(let e=0;e<ne;e++)v+=xn[e]*wv[e];return v;}
+      filt(xn,xtn);for(let e=0;e<ne;e++)v+=proj(xtn[e],0.5,beta);return v;
+    };
+    let l1=0,l2=1e3;
+    for(let iter=0;iter<50&&(l2-l1)/(l1+l2)>1e-4;iter++){
+      const lm=0.5*(l1+l2);
+      for(let e=0;e<ne;e++){
+        if(mask&&!mask[e]){xnew[e]=0;continue;}
+        const be=Math.max(1e-12,-dcf[e])/(wv[e]*lm);
+        let xn=x[e]*Math.sqrt(be);
+        xn=Math.min(x[e]+mv,xn,1);xn=Math.max(x[e]-mv,xn,0.001);xnew[e]=xn;
+      }
+      if(volOf(xnew)>target)l1=lm;else l2=lm;
+    }
+    let ch=0;for(let e=0;e<ne;e++){ch=Math.max(ch,Math.abs(xnew[e]-x[e]));x[e]=xnew[e];}
+    filt(x,xt);
+    let v=0;for(let e=0;e<ne;e++){xpn[e]=beta>0?proj(xt[e],0.5,beta):xt[e];v+=xpn[e];}
+    state.it++;state.c=agg.c;state.change=ch;state.vol=v/neAct;state.cgit=cgTotal;state.beta=beta;
+    return state;
+  }
+  return {state,step,setVol(v_){vol=v_;},setPenal(p_){penal=p_;}};
+}
+//SOLVER_END
+</script>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+let T=null,running=true,dirty=true,faces=[],yaw=0.6,pitch=0.45,zoom=1,W=0,H=0,dpr=1,lastMs=0;
+let stlTris=null;
+const params=()=>{const p={preset:$('preset').value,u:+$('res').value,vol:+$('vol').value,rmin:+$('rmin').value,penal:+$('penal').value,
+  obj:$('obj').value,robust:$('robust').checked,delta:+$('delta').value,porous:$('porous').checked,alpha:+$('alpha').value};
+  if(p.preset==='import'&&stlTris)p.domain=voxelize(stlTris,p.u);
+  if(p.preset==='custom')p.domain=sampleDrawing(dr,p.u,+$('edz').value);
+  return p;};
+
+function labels(){
+  $('vres').textContent=$('res').value;$('vvol').textContent=(+$('vol').value).toFixed(2);
+  $('vrmin').textContent=(+$('rmin').value).toFixed(1);$('vp').textContent=(+$('penal').value).toFixed(1);
+  $('vthr').textContent=(+$('thr').value).toFixed(2);
+  $('vdel').textContent=(+$('delta').value).toFixed(2);$('valp').textContent=(+$('alpha').value).toFixed(2);
+}
+function rebuild(){
+  labels();const pp=params();
+  if(pp.preset==='custom'&&!pp.domain.ok){$('hud').textContent='Gambar belum lengkap: butuh domain, tumpuan, dan beban';return;}
+  T=createTopt(pp);
+  $('sCl').textContent={comp:'Compliance',minimax:'Compliance maks.',stress:'Tegangan (PN)',mech:'u_out (makin kecil, baik)'}[T.state.obj];
+  $('obj').disabled=$('preset').value==='inverter';
+  $('sNe').textContent=T.state.ne.toLocaleString('id-ID');
+  $('hud').textContent=T.state.nx+' × '+T.state.ny+' × '+T.state.nz+' elemen · '+T.state.nlc+' kasus beban'+(T.state.beta>=0&&$('robust').checked?' · robust':'');
+  buildFaces();dirty=true;
+}
+// face definitions: dir, vertices (corner offsets)
+const FD=[
+ {d:[1,0,0],v:[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]},
+ {d:[-1,0,0],v:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]]},
+ {d:[0,1,0],v:[[0,1,0],[0,1,1],[1,1,1],[1,1,0]]},
+ {d:[0,-1,0],v:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]]},
+ {d:[0,0,1],v:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]},
+ {d:[0,0,-1],v:[[0,0,0],[0,1,0],[1,1,0],[1,0,0]]}];
+function buildFaces(){if($('geo').value==='fluid')buildMesh();else buildVox();}
+function buildVox(){
+  const s=T.state,{nx,ny,nz,xp}=s,thr=+$('thr').value;faces=[];
+  const solid=(i,j,k)=>i>=0&&j>=0&&k>=0&&i<nx&&j<ny&&k<nz&&xp[i+nx*(j+ny*k)]>=thr;
+  for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    if(!solid(i,j,k))continue;const dens=xp[i+nx*(j+ny*k)];
+    for(let f=0;f<6;f++){const d=FD[f].d;if(solid(i+d[0],j+d[1],k+d[2]))continue;faces.push({i,j,k,f,dens});}
+  }
+}
+
+let mesh=null;
+function buildMesh(){
+  const s=T.state,{nx,ny,nz,xp}=s,thr=+$('thr').value,X=nx+2,Y=ny+2,Z=nz+2;
+  const val=(i,j,k)=>{const a=i-1,b=j-1,c=k-1;return(a<0||b<0||c<0||a>=nx||b>=ny||c>=nz)?0:xp[a+nx*(b+ny*c)];};
+  const CX=X-1,CY=Y-1,CZ=Z-1,vid=new Int32Array(CX*CY*CZ).fill(-1),P=[],v=new Float64Array(8);
+  const cid=(a,b,c)=>a+CX*(b+CY*c);
+  for(let c=0;c<CZ;c++)for(let b=0;b<CY;b++)for(let a=0;a<CX;a++){
+    let ins=0;
+    for(let n=0;n<8;n++){v[n]=val(a+(n&1),b+((n>>1)&1),c+((n>>2)&1));if(v[n]>=thr)ins++;}
+    if(ins===0||ins===8)continue;
+    let ax=0,ay=0,az=0,cnt=0;
+    for(let n=0;n<8;n++)for(const bit of [1,2,4]){if(n&bit)continue;const m=n|bit;
+      if((v[n]>=thr)===(v[m]>=thr))continue;
+      const t=(thr-v[n])/(v[m]-v[n]);
+      ax+=(n&1)+t*(bit===1?1:0);ay+=((n>>1)&1)+t*(bit===2?1:0);az+=((n>>2)&1)+t*(bit===4?1:0);cnt++;}
+    vid[cid(a,b,c)]=P.length/3;P.push(a-0.5+ax/cnt,b-0.5+ay/cnt,c-0.5+az/cnt);
+  }
+  const Q=[],idx=[0,0,0];
+  for(let k=0;k<Z;k++)for(let j=0;j<Y;j++)for(let i=0;i<X;i++){
+    const here=val(i,j,k)>=thr,pos=[i,j,k];
+    for(let ax=0;ax<3;ax++){
+      const q=[i,j,k];q[ax]++;if(q[0]>=X||q[1]>=Y||q[2]>=Z)continue;
+      if(here===(val(q[0],q[1],q[2])>=thr))continue;
+      const u=(ax+1)%3,w=(ax+2)%3,ids=[];let ok=true;
+      for(const [du,dw] of [[-1,-1],[0,-1],[0,0],[-1,0]]){
+        const cc=[pos[0],pos[1],pos[2]];cc[u]+=du;cc[w]+=dw;
+        if(cc[0]<0||cc[1]<0||cc[2]<0||cc[0]>=CX||cc[1]>=CY||cc[2]>=CZ){ok=false;break;}
+        const id=vid[cid(cc[0],cc[1],cc[2])];if(id<0){ok=false;break;}ids.push(id);}
+      if(!ok)continue;
+      if(!here)ids.reverse();
+      Q.push(ids[0],ids[1],ids[2],ids[3]);
+    }
+  }
+  const nv=P.length/3,N=new Float32Array(nv*3);
+  for(let f=0;f<Q.length;f+=4){
+    const a=Q[f]*3,b=Q[f+1]*3,c=Q[f+2]*3,d=Q[f+3]*3;
+    const e1=[P[c]-P[a],P[c+1]-P[a+1],P[c+2]-P[a+2]],e2=[P[d]-P[b],P[d+1]-P[b+1],P[d+2]-P[b+2]];
+    const n=[e1[1]*e2[2]-e1[2]*e2[1],e1[2]*e2[0]-e1[0]*e2[2],e1[0]*e2[1]-e1[1]*e2[0]];
+    for(let t=0;t<4;t++){const o=Q[f+t]*3;N[o]+=n[0];N[o+1]+=n[1];N[o+2]+=n[2];}
+  }
+  for(let i=0;i<nv;i++){const l=Math.hypot(N[3*i],N[3*i+1],N[3*i+2])||1;N[3*i]/=l;N[3*i+1]/=l;N[3*i+2]/=l;}
+  mesh={pos:Float32Array.from(P),nrm:N,quads:Int32Array.from(Q),nv};
+  faces=[];
+}
+function resize(){
+  dpr=window.devicePixelRatio||1;const r=cv.getBoundingClientRect();
+  W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;dirty=true;
+}
+function render(){
+  const s=T.state,{nx,ny,nz}=s;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  const cx=nx/2,cy=ny/2,cz=nz/2,M=Math.max(nx,ny,nz);
+  const sc=Math.min(W/(nx*1.15+ny*0.5),H/(ny*1.6+nz*0.9+nx*0.3))*zoom*0.95;
+  const cyw=Math.cos(yaw),syw=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const rot=(x,y,z)=>{const x1=x*cyw+z*syw,z1=-x*syw+z*cyw;return [x1,y*cp-z1*sp,y*sp+z1*cp];};
+  const P=(x,y,z)=>{const r=rot(x-cx,y-cy,z-cz);return [W/2+r[0]*sc,H/2-r[1]*sc,r[2]];};
+  const L=[0.35,0.65,0.67],ln=Math.hypot(...L);
+  if($('geo').value==='fluid'&&mesh){
+    const nv=mesh.nv,rx=new Float32Array(nv),ry=new Float32Array(nv),rz=new Float32Array(nv),shd=new Float32Array(nv);
+    for(let i=0;i<nv;i++){
+      const r=rot(mesh.pos[3*i]-cx,mesh.pos[3*i+1]-cy,mesh.pos[3*i+2]-cz);rx[i]=r[0];ry[i]=r[1];rz[i]=r[2];
+      const n=rot(mesh.nrm[3*i],mesh.nrm[3*i+1],mesh.nrm[3*i+2]);
+      const d=Math.max(0,(n[0]*L[0]+n[1]*L[1]+n[2]*L[2])/ln);
+      shd[i]=0.22+0.6*d+0.35*Math.pow(d,24)+0.18*Math.pow(1-Math.max(0,n[2]),2);
+    }
+    const Qd=mesh.quads,fl=[];
+    for(let f=0;f<Qd.length;f+=4){
+      const a=Qd[f],b=Qd[f+1],c=Qd[f+2],d=Qd[f+3];
+      const cz=(rx[c]-rx[a])*(ry[d]-ry[b])-(ry[c]-ry[a])*(rx[d]-rx[b]);
+      if(cz<=0)continue;
+      fl.push({f,z:rz[a]+rz[b]+rz[c]+rz[d]});
+    }
+    fl.sort((p,q)=>p.z-q.z);
+    ctx.lineJoin='round';ctx.lineWidth=.8;
+    for(const it of fl){
+      const f=it.f,a=Qd[f],b=Qd[f+1],c=Qd[f+2],d=Qd[f+3];
+      const sh=Math.min(1.2,(shd[a]+shd[b]+shd[c]+shd[d])/4);
+      const col='rgb('+Math.round(12+40*sh)+','+Math.round(40+190*sh)+','+Math.round(25+80*sh)+')';
+      ctx.beginPath();
+      ctx.moveTo(W/2+rx[a]*sc,H/2-ry[a]*sc);ctx.lineTo(W/2+rx[b]*sc,H/2-ry[b]*sc);
+      ctx.lineTo(W/2+rx[c]*sc,H/2-ry[c]*sc);ctx.lineTo(W/2+rx[d]*sc,H/2-ry[d]*sc);ctx.closePath();
+      ctx.fillStyle=col;ctx.strokeStyle=col;ctx.fill();ctx.stroke();
+    }
+  }else{
+  const list=[];
+  for(const fc of faces){
+    const d=FD[fc.f].d,n=rot(d[0],d[1],d[2]);
+    if(n[2]<=0)continue;
+    const c=rot(fc.i+0.5+d[0]*0.5-cx,fc.j+0.5+d[1]*0.5-cy,fc.k+0.5+d[2]*0.5-cz);
+    list.push({fc,n,z:c[2]});
+  }
+  list.sort((a,b)=>a.z-b.z);
+  ctx.lineJoin='round';
+  for(const it of list){
+    const {fc,n}=it,sh=0.3+0.7*Math.max(0,(n[0]*L[0]+n[1]*L[1]+n[2]*L[2])/ln);
+    const t=Math.min(1,Math.max(0,(fc.dens-0.4)/0.6));
+    const r=Math.round((15+35*t)*sh+4),g=Math.round((150+85*t)*sh+18),b=Math.round((65+25*t)*sh+8);
+    ctx.beginPath();
+    FD[fc.f].v.forEach((v,idx)=>{const p=P(fc.i+v[0],fc.j+v[1],fc.k+v[2]);idx?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);});
+    ctx.closePath();ctx.fillStyle='rgb('+r+','+g+','+b+')';ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=.5;ctx.stroke();
+  }
+  }
+  { // sumbu penunjuk
+    const gx=46,gy=H-60,axs=[[1,0,0,'#ef4444','X'],[0,1,0,'#22c55e','Y'],[0,0,1,'#38bdf8','Z']];
+    ctx.lineWidth=2;ctx.font='12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(const a of axs){const r=rot(a[0],a[1],a[2]);ctx.strokeStyle=a[3];ctx.fillStyle=a[3];
+      ctx.beginPath();ctx.moveTo(gx,gy);ctx.lineTo(gx+r[0]*28,gy-r[1]*28);ctx.stroke();ctx.fillText(a[4],gx+r[0]*37,gy-r[1]*37);}
+  }
+  // bounding box
+  ctx.strokeStyle='rgba(34,197,94,.35)';ctx.lineWidth=1;
+  const bx=[[0,0,0],[nx,0,0],[nx,ny,0],[0,ny,0],[0,0,nz],[nx,0,nz],[nx,ny,nz],[0,ny,nz]].map(v=>P(...v));
+  [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(bx[a][0],bx[a][1]);ctx.lineTo(bx[b][0],bx[b][1]);ctx.stroke();});
+  if($('bc').checked){
+    const nw=(n)=>{const i=n%(nx+1),j=((n/(nx+1))|0)%(ny+1),k=(n/((nx+1)*(ny+1)))|0;return [i,j,k];};
+    ctx.fillStyle='#bef264';
+    for(const n of s.supports){const q=P(...nw(n));ctx.beginPath();ctx.arc(q[0],q[1],2.2,0,7);ctx.fill();}
+    ctx.fillStyle='#38bdf8';for(const n of s.outputs){const q=P(...nw(n));ctx.beginPath();ctx.arc(q[0],q[1],3.2,0,7);ctx.fill();}
+    ctx.strokeStyle='#ef4444';ctx.fillStyle='#ef4444';ctx.lineWidth=2;
+    for(const ld of s.loads){const [i,j,k]=nw(ld.n),b=P(i,j,k),a=P(i-ld.d[0]*M*0.28,j-ld.d[1]*M*0.28,k-ld.d[2]*M*0.28);
+      ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();
+      const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,ux=dx/l,uy=dy/l;
+      ctx.beginPath();ctx.moveTo(b[0],b[1]);ctx.lineTo(b[0]-ux*8-uy*4,b[1]-uy*8+ux*4);ctx.lineTo(b[0]-ux*8+uy*4,b[1]-uy*8-ux*4);ctx.closePath();ctx.fill();}
+  }
+}
+function stats(){
+  const s=T.state;
+  $('sIt').textContent=s.it;$('sC').textContent=s.it?s.c.toExponential(3):'–';
+  $('sCh').textContent=s.it?s.change.toFixed(4):'–';$('sV').textContent=s.it?s.vol.toFixed(3):'–';
+  $('sT').textContent=lastMs?lastMs.toFixed(0):'–';
+}
+let busy=false;
+function loop(){
+  if(running&&!busy&&T.state.change!==-1){
+    const t0=performance.now();T.step();lastMs=performance.now()-t0;
+    buildFaces();stats();dirty=true;
+    if(T.state.it>1&&T.state.change<0.002&&T.state.it>40){running=false;$('run').textContent='Lanjut';}
+  }
+  if($('auto').checked&&!dragging){yaw+=0.004;dirty=true;}
+  if(dirty){render();dirty=false;}
+  requestAnimationFrame(loop);
+}
+// interaction
+let dragging=false,px=0,py=0;const ptrs=new Map();let pinch=0;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);dragging=true;px=e.clientX;py=e.clientY;cv.style.cursor='grabbing';});
+cv.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoom=Math.min(4,Math.max(.3,zoom*d/pinch));pinch=d;dirty=true;return;}
+  yaw+=(e.clientX-px)*0.008;pitch=Math.max(-1.5,Math.min(1.5,pitch+(e.clientY-py)*0.008));px=e.clientX;py=e.clientY;dirty=true;
+});
+const up=e=>{ptrs.delete(e.pointerId);pinch=0;if(!ptrs.size){dragging=false;cv.style.cursor='grab';}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(4,Math.max(.3,zoom*(e.deltaY<0?1.08:.92)));dirty=true;},{passive:false});
+['preset','res','rmin','obj','robust','delta','porous','alpha'].forEach(id=>$(id).addEventListener('change',()=>{rebuild();running=true;$('run').textContent='Jeda';}));
+['delta','alpha'].forEach(id=>$(id).addEventListener('input',labels));
+$('imp').onclick=()=>$('file').click();
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const tr=parseSTL(await f.arrayBuffer());
+    if(!tr.length)throw new Error('kosong');
+    stlTris=tr;
+    if(![...$('preset').options].some(o=>o.value==='import')){const o=document.createElement('option');o.value='import';o.textContent='Geometri impor (STL)';$('preset').appendChild(o);}
+    $('preset').value='import';rebuild();running=true;$('run').textContent='Jeda';
+  }catch(err){$('hud').textContent='Gagal membaca STL';}
+  e.target.value='';
+});
+const TUT=[['1. Pilih kasus','Pilih preset: kantilever, jembatan, multi-beban, atau mekanisme kompliant. Titik kuning-hijau = tumpuan, panah merah = beban, titik biru = keluaran mekanisme.'],
+['2. Atur resolusi','Geser Resolusi dan Fraksi volume. Resolusi tinggi memberi detail lebih halus tetapi tiap iterasi lebih lambat.'],
+['3. Jalankan optimasi','Struktur berevolusi otomatis. Amati compliance turun dan perubahan mengecil; tekan Jeda kapan saja.'],
+['4. Coba fitur lanjutan','Minimax untuk multi-beban, minimasi tegangan, formulasi robust (kontrol ukuran fitur), dan infill berpori mirip tulang. Preset Mekanisme kompliant memaksimalkan gerak keluaran.'],
+['5. Geometri & ekspor','Ganti tampilan Voxel/Fluid, atur ambang, lalu Ekspor STL. Atau tekan Gambar domain untuk melukis bentuk, tumpuan, dan beban sendiri, atau Impor STL (tumpuan sisi -X, beban ke bawah sisi +X).']];
+const dr={W:48,H:24,dom:new Uint8Array(48*24),sup:new Uint8Array(48*24),ld:new Uint8Array(48*24)};
+let tool='dom',shape='brush',hist=[],redo=[],hover=null,drag=null,edTimer=0;
+const edc=$('edc'),ex=edc.getContext('2d');
+const snap=()=>({dom:dr.dom.slice(),sup:dr.sup.slice(),ld:dr.ld.slice()});
+const restore=q=>{dr.dom.set(q.dom);dr.sup.set(q.sup);dr.ld.set(q.ld);};
+const pushHist=()=>{hist.push(snap());if(hist.length>40)hist.shift();redo.length=0;};
+function opCell(i,j){
+  if(i<0||j<0||i>=dr.W||j>=dr.H)return;const c=i+dr.W*j;
+  if(tool==='dom')dr.dom[c]=1;
+  else if(tool==='era'){dr.dom[c]=0;dr.sup[c]=0;dr.ld[c]=0;}
+  else if(tool==='sup'){dr.sup[c]=1;dr.ld[c]=0;}
+  else{dr.ld[c]=+$('edir').value;dr.sup[c]=0;}
+}
+const bsz=()=>+$('edb').value;
+function lineCells(a,b){const out=[];let x0=a[0],y0=a[1];const x1=b[0],y1=b[1],dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let er=dx+dy;
+  for(let n=0;n<500;n++){out.push([x0,y0]);if(x0===x1&&y0===y1)break;const e2=2*er;if(e2>=dy){er+=dy;x0+=sx;}if(e2<=dx){er+=dx;y0+=sy;}}return out;}
+function brushCells(cells){const b=bsz(),out=[];for(const [i,j] of cells)for(let dj=0;dj<b;dj++)for(let di=0;di<b;di++)out.push([i+di-(b>>1),j+dj-(b>>1)]);return out;}
+function shapeCells(a,b,k){
+  if(k==='brush'||k==='line')return brushCells(lineCells(a,b));
+  const i0=Math.min(a[0],b[0]),i1=Math.max(a[0],b[0]),j0=Math.min(a[1],b[1]),j1=Math.max(a[1],b[1]),out=[];
+  const cx=(i0+i1)/2,cy=(j0+j1)/2,rx=(i1-i0)/2+.5,ry=(j1-j0)/2+.5;
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+    if(k==='rect'||(((i-cx)/rx)**2+((j-cy)/ry)**2<=1))out.push([i,j]);}
+  return out;
+}
+function edDraw(){
+  const cw=edc.width/dr.W,ch=edc.height/dr.H;
+  ex.fillStyle='#000';ex.fillRect(0,0,edc.width,edc.height);
+  for(let j=0;j<dr.H;j++)for(let i=0;i<dr.W;i++){
+    const c=i+dr.W*j,x=i*cw,y=(dr.H-1-j)*ch;
+    if(dr.dom[c]){ex.fillStyle='#14532d';ex.fillRect(x,y,cw,ch);}
+    if(dr.sup[c]){ex.fillStyle='#bef264';ex.fillRect(x+2,y+2,cw-4,ch-4);}
+    if(dr.ld[c]){ex.fillStyle='#ef4444';ex.fillRect(x+2,y+2,cw-4,ch-4);ex.fillStyle='#fff';ex.font=(ch*0.8)+'px sans-serif';ex.textAlign='center';ex.textBaseline='middle';ex.fillText(['','↓','↑','←','→'][dr.ld[c]],x+cw/2,y+ch/2);}
+  }
+  ex.strokeStyle='rgba(34,197,94,.15)';ex.lineWidth=1;ex.beginPath();
+  for(let i=0;i<=dr.W;i++){ex.moveTo(i*cw,0);ex.lineTo(i*cw,edc.height);}
+  for(let j=0;j<=dr.H;j++){ex.moveTo(0,j*ch);ex.lineTo(edc.width,j*ch);}
+  ex.stroke();
+  const col=tool==='era'?'rgba(255,255,255,.35)':tool==='sup'?'rgba(190,242,100,.5)':tool==='ld'?'rgba(239,68,68,.5)':'rgba(34,197,94,.45)';
+  ex.fillStyle=col;
+  if(drag&&shape!=='brush'){for(const [i,j] of shapeCells(drag.a,drag.b,shape)){if(i<0||j<0||i>=dr.W||j>=dr.H)continue;ex.fillRect(i*cw,(dr.H-1-j)*ch,cw,ch);}}
+  else if(hover&&!drag){for(const [i,j] of brushCells([hover])){if(i<0||j<0||i>=dr.W||j>=dr.H)continue;ex.fillRect(i*cw,(dr.H-1-j)*ch,cw,ch);}}
+}
+function edPos(e){const r=edc.getBoundingClientRect();
+  return [Math.max(0,Math.min(dr.W-1,Math.floor((e.clientX-r.left)/r.width*dr.W))),Math.max(0,Math.min(dr.H-1,dr.H-1-Math.floor((e.clientY-r.top)/r.height*dr.H)))];}
+let edTimer2=0,lastPv=0;
+function previewDrawing(){
+  const pp=params();pp.preset='custom';pp.domain=sampleDrawing(dr,pp.u,+$('edz').value);
+  if(![...$('preset').options].some(o=>o.value==='custom'))$('preset').appendChild(Object.assign(document.createElement('option'),{value:'custom',textContent:'Gambar sendiri (editor)'}));
+  $('preset').value='custom';
+  T=createTopt(pp);const m=pp.domain.mask,xp=T.state.xp;for(let e=0;e<T.state.ne;e++)xp[e]=m[e]?1:0;
+  running=false;$('run').textContent='Lanjut';
+  $('hud').textContent='Pratinjau domain '+T.state.nx+'×'+T.state.ny+'×'+T.state.nz+' — tekan "Optimasi ▶" untuk mulai';
+  buildFaces();dirty=true;
+}
+function liveApply(){clearTimeout(edTimer);edTimer=setTimeout(previewDrawing,40);clearTimeout(edTimer2);if($('edlive').checked)edTimer2=setTimeout(()=>applyDrawing(true),700);}
+edc.addEventListener('pointerdown',e=>{edc.setPointerCapture(e.pointerId);pushHist();const p=edPos(e);drag={a:p,b:p,last:p};
+  if(shape==='brush')for(const [i,j] of brushCells([p]))opCell(i,j);edDraw();});
+edc.addEventListener('pointermove',e=>{const p=edPos(e);hover=p;
+  if(drag){drag.b=p;if(shape==='brush'){for(const [i,j] of shapeCells(drag.last,p,'brush'))opCell(i,j);drag.last=p;const t=performance.now();if(t-lastPv>90){lastPv=t;previewDrawing();}}}
+  edDraw();});
+const edEnd=()=>{if(!drag)return;if(shape!=='brush')for(const [i,j] of shapeCells(drag.a,drag.b,shape))opCell(i,j);drag=null;edDraw();liveApply();};
+edc.addEventListener('pointerup',edEnd);edc.addEventListener('pointercancel',edEnd);
+edc.addEventListener('pointerleave',()=>{hover=null;if(!drag)edDraw();});
+document.querySelectorAll('#ed [data-t]').forEach(b=>b.onclick=()=>{tool=b.dataset.t;document.querySelectorAll('#ed [data-t]').forEach(x=>x.classList.toggle('on',x===b));edDraw();});
+document.querySelectorAll('#ed [data-s]').forEach(b=>b.onclick=()=>{shape=b.dataset.s;document.querySelectorAll('#ed [data-s]').forEach(x=>x.classList.toggle('on',x===b));});
+document.querySelector('#ed [data-t=dom]').classList.add('on');document.querySelector('#ed [data-s=brush]').classList.add('on');
+$('edz').addEventListener('input',()=>$('edzv').textContent=$('edz').value);
+$('edz').addEventListener('change',liveApply);
+$('edir').addEventListener('change',()=>{tool='ld';document.querySelectorAll('#ed [data-t]').forEach(x=>x.classList.toggle('on',x.dataset.t==='ld'));});
+$('edun').onclick=()=>{if(!hist.length)return;redo.push(snap());restore(hist.pop());edDraw();liveApply();};
+$('edre').onclick=()=>{if(!redo.length)return;hist.push(snap());restore(redo.pop());edDraw();liveApply();};
+$('edclr').onclick=()=>{pushHist();dr.dom.fill(0);dr.sup.fill(0);dr.ld.fill(0);edDraw();};
+$('edfill').onclick=()=>{pushHist();dr.dom.fill(1);edDraw();liveApply();};
+$('edex').onclick=()=>{
+  pushHist();dr.dom.fill(0);dr.sup.fill(0);dr.ld.fill(0);
+  for(let j=0;j<dr.H;j++)for(let i=0;i<dr.W;i++){if(i<12||j<12)dr.dom[i+dr.W*j]=1;}
+  for(let i=0;i<12;i++){dr.sup[i+dr.W*(dr.H-1)]=1;dr.sup[i+dr.W*(dr.H-2)]=1;}
+  for(let j=0;j<12;j++){dr.ld[(dr.W-1)+dr.W*j]=1;dr.ld[(dr.W-2)+dr.W*j]=1;}
+  edDraw();liveApply();
+};
+$('drw').onclick=()=>{const o=$('ed').style.display==='none';$('ed').style.display=o?'flex':'none';if(o){edDraw();$('auto').checked=false;yaw=0;pitch=0;previewDrawing();}};
+document.querySelectorAll('#views [data-v]').forEach(b=>b.onclick=()=>{const v=b.dataset.v;$('auto').checked=false;if(v==='f'){yaw=0;pitch=0;}else if(v==='t'){yaw=0;pitch=1.5;}else{yaw=.6;pitch=.45;}dirty=true;});
+$('edx').onclick=()=>$('ed').style.display='none';
+function applyDrawing(quiet){
+  const d=sampleDrawing(dr,+$('res').value,+$('edz').value),m=$('edmsg');
+  if(!d.ok){m.textContent='Belum lengkap — '+(d.count?'':'gambar domain; ')+(d.hasSup?'':'tandai tumpuan di dalam domain; ')+(d.hasLoad?'':'tandai beban di dalam domain.');m.style.color=quiet?'':'#f87171';return;}
+  m.style.color='';m.textContent='Optimasi berjalan dari gambar Anda — lanjutkan melukis untuk memperbarui.';
+  if(![...$('preset').options].some(o=>o.value==='custom'))$('preset').appendChild(Object.assign(document.createElement('option'),{value:'custom',textContent:'Gambar sendiri (editor)'}));
+  $('preset').value='custom';rebuild();running=true;$('run').textContent='Jeda';
+}
+$('edok').onclick=()=>applyDrawing(false);
+let ti=0;const showTut=()=>{$('tutT').textContent=TUT[ti][0];$('tutX').textContent=TUT[ti][1];};
+$('tut').onclick=()=>{$('tutbox').style.display='block';ti=0;showTut();};
+$('tc').onclick=()=>$('tutbox').style.display='none';
+$('tp').onclick=()=>{ti=(ti+TUT.length-1)%TUT.length;showTut();};$('tn').onclick=()=>{ti=(ti+1)%TUT.length;showTut();};
+function parseSTL(buf){
+  const out=[],dv=new DataView(buf);
+  const push=(x,y,z)=>out.push(x,z,y); // STL (x,y,z) -> model (x,z,y)
+  if(buf.byteLength>84&&buf.byteLength===84+50*dv.getUint32(80,true)){
+    const n=dv.getUint32(80,true);
+    for(let t=0;t<n;t++){const o=84+50*t+12;for(let v=0;v<3;v++)push(dv.getFloat32(o+12*v,true),dv.getFloat32(o+12*v+4,true),dv.getFloat32(o+12*v+8,true));}
+  }else{
+    const re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g,txt=new TextDecoder().decode(buf);let m;
+    while((m=re.exec(txt)))push(+m[1],+m[2],+m[3]);
+    out.length-=out.length%9;
+  }
+  return Float32Array.from(out);
+}
+['res','rmin'].forEach(id=>$(id).addEventListener('input',labels));
+$('vol').addEventListener('input',()=>{labels();T.setVol(+$('vol').value);});
+$('penal').addEventListener('input',()=>{labels();T.setPenal(+$('penal').value);});
+$('thr').addEventListener('input',()=>{labels();buildFaces();dirty=true;});
+$('geo').addEventListener('change',()=>{buildFaces();dirty=true;});
+$('bc').addEventListener('change',()=>dirty=true);
+$('run').onclick=()=>{running=!running;$('run').textContent=running?'Jeda':'Lanjut';};
+$('reset').onclick=()=>{rebuild();running=true;$('run').textContent='Jeda';};
+window.addEventListener('resize',resize);if(window.ResizeObserver)new ResizeObserver(resize).observe(cv);
+// STL export
+$('stl').onclick=()=>{
+  const s=T.state,{nx,ny,nz,xp}=s,thr=+$('thr').value,tris=[];
+  if($('geo').value==='fluid'&&mesh){const m=mesh,g=i=>[m.pos[3*i]+0,m.pos[3*i+2],m.pos[3*i+1]],z0=[0,0,0];
+    for(let f=0;f<m.quads.length;f+=4){const a=g(m.quads[f]),b=g(m.quads[f+1]),c=g(m.quads[f+2]),d=g(m.quads[f+3]);tris.push([z0,a,c,b],[z0,a,d,c]);}}else{
+  const solid=(i,j,k)=>i>=0&&j>=0&&k>=0&&i<nx&&j<ny&&k<nz&&xp[i+nx*(j+ny*k)]>=thr;
+  for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    if(!solid(i,j,k))continue;
+    for(const fd of FD){const d=fd.d;if(solid(i+d[0],j+d[1],k+d[2]))continue;
+      const v=fd.v.map(a=>[i+a[0],k+a[2],j+a[1]]); // sumbu Z = atas (y model)
+      const n=[d[0],d[2],d[1]];
+      // tukar y/z membalik orientasi: balik urutan vertex
+      tris.push([n,v[0],v[2],v[1]],[n,v[0],v[3],v[2]]);}
+  }
+  }
+  const buf=new ArrayBuffer(84+tris.length*50),dv=new DataView(buf);
+  dv.setUint32(80,tris.length,true);let o=84;
+  for(const t of tris){for(const v of t){dv.setFloat32(o,v[0],true);dv.setFloat32(o+4,v[1],true);dv.setFloat32(o+8,v[2],true);o+=12;}o+=2;}
+  const fname='topopt3d_'+s.nx+'x'+s.ny+'x'+s.nz+'.stl',blob=new Blob([buf],{type:'model/stl'});
+  (async()=>{
+    try{const dl=window.claude&&await window.claude.use('downloads');
+      if(dl){await dl.save({filename:fname,data:blob});return;}}catch(err){console.warn(err);}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();
+  })();
+};
+resize();rebuild();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
