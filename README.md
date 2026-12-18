@@ -41,7 +41,7 @@ It is built for **teaching, exploration and early-stage design**: architects, en
 | **STL** | Import a mesh as the design domain · export the result |
 | **FEM analysis mode** | Von Mises stress, displacement, or tension/compression maps with a colorbar |
 | **Two views at once** | Voxel on the left, smooth "fluid" surface (surface nets) on the right |
-| **UI** | Black-and-green VHS look, Indonesian–Sundanese ⇄ English switch |
+| **UI** | keren wa pokonamah, Indonesian–Sundanese ⇄ English switch |
 
 ## ✦ Quick start
 
